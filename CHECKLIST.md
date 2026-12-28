@@ -3,3 +3,6 @@
 - [ ] Card: the egress door (floors of the egress paper: one door, pinned host, resolve once, redirects, bounds) is implemented by `fs-module-connection`, not here.
 - [ ] Card: IP literals and local services (way local, plain TLS exception) are refused by the endpoint for now; the local way is a later step with its own row.
 - [ ] Card: a kit row set for every kind (defaults answer `Unsupported`, status not writable) once the first kind moves onto the contract.
+- [ ] Card: a `Request` is ability + body only; a kind that needs a method word and a target (Matrix) gets a checked method word and a checked relative target (leading `/`, no `//`, no scheme, no `..`, bounded) before its first use.
+- [ ] Card: `AccountStatus::Penalised { until }` is a plain number; it becomes the core time object by the head that writes it.
+- [ ] Card: a local way (a local service, plain TLS exception) and a host of one label are refused by the endpoint for now; the local way comes with its own row.

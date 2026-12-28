@@ -133,11 +133,16 @@ pub trait EgressDoor {
 
 /// Pattern: Template - one kind of outside service. Every method answers `Unsupported` unless the kind overrides it (fail closed).
 pub trait Connection {
-    /// A cheap look at the account, reading no data of the service.
+    /// A cheap look at the account through `door`, reading no data of the service. Like a call, it never gets an address or a
+    /// credential.
     ///
     /// # Errors
     /// `Unsupported` (the default), or a closed refusal code.
-    fn check(&self, _account: &AccountId) -> Result<AccountStatus, Refusal> {
+    fn check(
+        &self,
+        _door: &dyn EgressDoor,
+        _account: &AccountId,
+    ) -> Result<AccountStatus, Refusal> {
         Err(Refusal::new(RefusalCode::Unsupported))
     }
 

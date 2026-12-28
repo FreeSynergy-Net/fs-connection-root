@@ -25,7 +25,7 @@ pub enum EndpointProblem {
     Scheme,
     /// Userinfo (`@` before the path) or a percent-escaped `@` or `:`.
     Credentials,
-    /// An empty host, an empty or too long label, a character outside `a-z 0-9 -`, or an IP literal.
+    /// An empty host, an empty or too long label, a character outside `a-z 0-9 -`, an IP literal, a host of one label or a label that starts with `0x`.
     Host,
     /// A port that is not a number from 1 to 65535.
     Port,

@@ -46,6 +46,9 @@ fn an_address_is_read_by_one_parser_and_these_forms_are_refused() {
         ("https://-a.org", EndpointProblem::Host),
         ("https://127.0.0.1", EndpointProblem::Host),
         ("https://2130706433", EndpointProblem::Host),
+        ("https://0x7f000001", EndpointProblem::Host),
+        ("https://0x7f.example.org", EndpointProblem::Host),
+        ("https://localhost", EndpointProblem::Host),
         ("https://[::1]", EndpointProblem::Host),
         ("https://example.org:0", EndpointProblem::Port),
         ("https://example.org:99999", EndpointProblem::Port),
@@ -100,7 +103,7 @@ fn a_kind_without_overrides_serves_nothing_and_answers_unsupported() {
     assert_eq!(Mute.capabilities(), Capabilities::default());
     assert!(!Mute.capabilities().serves(request.ability()));
     assert_eq!(
-        Mute.check(&account).unwrap_err().code(),
+        Mute.check(&door, &account).unwrap_err().code(),
         RefusalCode::Unsupported
     );
     assert_eq!(
