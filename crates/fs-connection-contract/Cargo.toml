@@ -1,0 +1,12 @@
+[package]
+name = "fs-connection-contract"
+description = "The platform-free contract of the connections to outside services: the checked values, the Connection trait with fail-closed defaults and the door a kind sends through"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
