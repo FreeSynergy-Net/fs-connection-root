@@ -67,13 +67,30 @@ fn a_lease_reference_never_shows_itself() {
     assert!(ServiceKind::parse(&"a".repeat(NAME_MAX + 1)).is_err());
 }
 
+/// A door minted for ONE account: `send` names none, so whatever a kind does, the stored record of this account is the only one read.
 struct Door {
+    account: AccountId,
     seen: RefCell<Vec<String>>,
 }
 
+impl Door {
+    fn for_account(text: &str) -> Self {
+        Self {
+            account: AccountId::parse(text).unwrap(),
+            seen: RefCell::new(Vec::new()),
+        }
+    }
+}
+
 impl EgressDoor for Door {
-    fn send(&self, account: &AccountId, _request: &Request) -> Result<Answer, Refusal> {
-        self.seen.borrow_mut().push(account.as_str().to_owned());
+    fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    fn send(&self, _request: &Request) -> Result<Answer, Refusal> {
+        self.seen
+            .borrow_mut()
+            .push(self.account.as_str().to_owned());
         Answer::new(b"ok".to_vec())
     }
 }
@@ -83,44 +100,33 @@ impl Connection for Mute {}
 
 struct Echo;
 impl Connection for Echo {
-    fn call(
-        &self,
-        door: &dyn EgressDoor,
-        account: &AccountId,
-        request: &Request,
-    ) -> Result<Answer, Refusal> {
-        door.send(account, request)
+    fn call(&self, door: &dyn EgressDoor, request: &Request) -> Result<Answer, Refusal> {
+        door.send(request)
     }
 }
 
 #[test]
 fn a_kind_without_overrides_serves_nothing_and_answers_unsupported() {
-    let door = Door {
-        seen: RefCell::new(Vec::new()),
-    };
-    let account = AccountId::parse("account-1").unwrap();
+    let door = Door::for_account("account-1");
     let request = Request::new(Ability::parse("message.send").unwrap(), Vec::new()).unwrap();
     assert_eq!(Mute.capabilities(), Capabilities::default());
     assert!(!Mute.capabilities().serves(request.ability()));
     assert_eq!(
-        Mute.check(&door, &account).unwrap_err().code(),
+        Mute.check(&door).unwrap_err().code(),
         RefusalCode::Unsupported
     );
     assert_eq!(
-        Mute.call(&door, &account, &request).unwrap_err().code(),
+        Mute.call(&door, &request).unwrap_err().code(),
         RefusalCode::Unsupported
     );
     assert!(door.seen.borrow().is_empty());
 }
 
 #[test]
-fn a_call_reaches_the_door_by_the_account_id_only() {
-    let door = Door {
-        seen: RefCell::new(Vec::new()),
-    };
-    let account = AccountId::parse("account-1").unwrap();
+fn a_call_goes_through_the_door_of_its_one_account() {
+    let door = Door::for_account("account-1");
     let request = Request::new(Ability::parse("feed.read").unwrap(), b"x".to_vec()).unwrap();
-    assert_eq!(Echo.call(&door, &account, &request).unwrap().body(), b"ok");
+    assert_eq!(Echo.call(&door, &request).unwrap().body(), b"ok");
     assert_eq!(*door.seen.borrow(), ["account-1"]);
 }
 
@@ -149,4 +155,17 @@ fn only_a_ready_account_may_be_called_and_a_refusal_prints_its_code_only() {
         assert!(!status.ready());
     }
     assert_eq!(Refusal::new(RefusalCode::NotReady).to_string(), "not-ready");
+}
+
+#[test]
+fn a_request_and_an_answer_print_their_length_never_their_body() {
+    let request = Request::new(
+        Ability::parse("feed.read").unwrap(),
+        b"secret-token".to_vec(),
+    )
+    .unwrap();
+    assert!(!format!("{request:?}").contains("secret"));
+    assert!(format!("{request:?}").contains("12 bytes"));
+    let answer = Answer::new(b"secret-token".to_vec()).unwrap();
+    assert!(!format!("{answer:?}").contains("secret"));
 }

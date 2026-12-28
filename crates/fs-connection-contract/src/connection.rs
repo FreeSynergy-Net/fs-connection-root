@@ -2,8 +2,9 @@
 //!
 //! Pattern: Template (every method has a fail-closed default answering `Unsupported`, so a kind implements only what it serves) +
 //! Port and Adapter (`EgressDoor` is the port; the module that owns the accounts implements it). The words at the command door are
-//! `connection.check`, `connection.capabilities` and `connection.call`, one to one with the methods. A kind gets an ACCOUNT ID: the
-//! door reads endpoint and lease from the stored record at call time, so a caller can never pair a lease with an address.
+//! `connection.check`, `connection.capabilities` and `connection.call`, one to one with the methods. A kind gets a DOOR that the
+//! module minted for ONE verified caller and ONE account: the door reads the endpoint and the lease from the stored record at call
+//! time, so a caller can never pair a lease with an address, and a kind called for account A can never send for account B.
 
 use super::{AccountId, AccountStatus, NameProblem, Refusal, RefusalCode};
 
@@ -66,7 +67,7 @@ impl Capabilities {
 }
 
 /// Pattern: Value Object - what a kind asks the door to send: an ability and a bounded body.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     ability: Ability,
     body: Vec<u8>,
@@ -98,7 +99,7 @@ impl Request {
 }
 
 /// Pattern: Value Object - the bounded answer of a service.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Answer(Vec<u8>);
 
 impl Answer {
@@ -120,29 +121,47 @@ impl Answer {
     }
 }
 
-/// Pattern: Port - the ONE door every outbound request goes through. The module that owns the accounts implements it: it reads
-/// the stored record of `account`, judges the caller's right, pins the host, resolves once and checks the address, opens the lease
-/// for that call only, bounds the reply in bytes and time, and answers with a closed refusal code. A kind has no other way out.
+impl std::fmt::Debug for Request {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            to,
+            "Request({}, {} bytes)",
+            self.ability.as_str(),
+            self.body.len()
+        )
+    }
+}
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(to, "Answer({} bytes)", self.0.len())
+    }
+}
+
+/// Pattern: Port - the ONE door every outbound request goes through. The module that owns the accounts mints it for ONE verified
+/// caller and ONE account and implements it: it reads the stored record of that account, judges the caller's right on every send,
+/// pins the host, resolves once and judges the RESOLVED address, opens the lease for that send only, bounds the reply in bytes and
+/// time, and answers with a closed refusal code. `send` names no account, so a kind cannot send for another one. A kind has no
+/// other way out.
 pub trait EgressDoor {
-    /// Sends `request` for `account` and answers with the bounded reply.
+    /// The one account this door is minted for.
+    fn account(&self) -> &AccountId;
+
+    /// Sends `request` for [`EgressDoor::account`] and answers with the bounded reply.
     ///
     /// # Errors
     /// A closed refusal code; never text of the service.
-    fn send(&self, account: &AccountId, request: &Request) -> Result<Answer, Refusal>;
+    fn send(&self, request: &Request) -> Result<Answer, Refusal>;
 }
 
 /// Pattern: Template - one kind of outside service. Every method answers `Unsupported` unless the kind overrides it (fail closed).
 pub trait Connection {
-    /// A cheap look at the account through `door`, reading no data of the service. Like a call, it never gets an address or a
+    /// A cheap look at the account of `door`, reading no data of the service. Like a call, it never gets an address or a
     /// credential.
     ///
     /// # Errors
     /// `Unsupported` (the default), or a closed refusal code.
-    fn check(
-        &self,
-        _door: &dyn EgressDoor,
-        _account: &AccountId,
-    ) -> Result<AccountStatus, Refusal> {
+    fn check(&self, _door: &dyn EgressDoor) -> Result<AccountStatus, Refusal> {
         Err(Refusal::new(RefusalCode::Unsupported))
     }
 
@@ -151,16 +170,11 @@ pub trait Connection {
         Capabilities::default()
     }
 
-    /// One call for `account` through `door`. The kind never gets an address or a credential.
+    /// One call for the account of `door`. The kind never gets an address or a credential.
     ///
     /// # Errors
     /// `Unsupported` (the default), or a closed refusal code.
-    fn call(
-        &self,
-        _door: &dyn EgressDoor,
-        _account: &AccountId,
-        _request: &Request,
-    ) -> Result<Answer, Refusal> {
+    fn call(&self, _door: &dyn EgressDoor, _request: &Request) -> Result<Answer, Refusal> {
         Err(Refusal::new(RefusalCode::Unsupported))
     }
 }
