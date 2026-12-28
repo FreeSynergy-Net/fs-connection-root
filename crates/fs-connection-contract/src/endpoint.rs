@@ -25,7 +25,8 @@ pub enum EndpointProblem {
     Scheme,
     /// Userinfo (`@` before the path) or a percent-escaped `@` or `:`.
     Credentials,
-    /// An empty host, an empty or too long label, a character outside `a-z 0-9 -`, an IP literal, a host of one label or a label that starts with `0x`.
+    /// An empty host, an empty or too long label, a character outside `a-z 0-9 -`, an IP literal, a host of one label or a
+    /// label that starts with `0x`.
     Host,
     /// A port that is not a number from 1 to 65535.
     Port,
@@ -126,7 +127,10 @@ fn check_host(host: &str) -> Result<(), EndpointProblem> {
         .rsplit('.')
         .next()
         .is_some_and(|last| last.bytes().all(|b| b.is_ascii_digit()));
-    if labels_ok && !numeric_tail {
+    // defence in depth (the door's judgement of the RESOLVED address is the real floor): a host of one label (`0x7f000001`,
+    // `localhost`) or with a label that starts with `0x` is read as an address by some resolvers, so it is refused here
+    let disguised = !host.contains('.') || host.split('.').any(|label| label.starts_with("0x"));
+    if labels_ok && !numeric_tail && !disguised {
         Ok(())
     } else {
         Err(EndpointProblem::Host)
