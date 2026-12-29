@@ -1,5 +1,5 @@
 [package]
-name = "fs-connection-contract"
+name = "fs-core-connections"
 description = "The platform-free contract of the connections to outside services: the checked values, the Connection trait with fail-closed defaults and the door a kind sends through"
 version.workspace = true
 edition.workspace = true

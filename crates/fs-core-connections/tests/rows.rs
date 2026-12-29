@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use fs_connection_contract::{
+use fs_core_connections::{
     Ability, AccountId, AccountStatus, Answer, Capabilities, Connection, EgressDoor,
     EndpointProblem, LeaseRef, MAX_BODY, NAME_MAX, Refusal, RefusalCode, Request, ServiceEndpoint,
     ServiceKind,

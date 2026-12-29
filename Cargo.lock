@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "fs-connection-contract"
-version = "0.1.0"
+name = "fs-core-connections"
+version = "0.2.0"
