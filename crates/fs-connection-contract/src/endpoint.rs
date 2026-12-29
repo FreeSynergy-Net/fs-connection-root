@@ -30,6 +30,8 @@ pub enum EndpointProblem {
     Host,
     /// A port that is not a number from 1 to 65535.
     Port,
+    /// A fragment (`#...`): it is never sent, so an address of an account has none.
+    Fragment,
 }
 
 /// Pattern: Value Object - a checked address of a service, without credentials.
@@ -55,6 +57,9 @@ impl ServiceEndpoint {
         {
             return Err(EndpointProblem::Character);
         }
+        if text.contains('#') {
+            return Err(EndpointProblem::Fragment);
+        }
         let lower = text.to_ascii_lowercase();
         if lower.contains("%40") || lower.contains("%3a") {
             return Err(EndpointProblem::Credentials);
@@ -62,7 +67,7 @@ impl ServiceEndpoint {
         let rest = lower
             .strip_prefix("https://")
             .ok_or(EndpointProblem::Scheme)?;
-        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let end = rest.find(['/', '?']).unwrap_or(rest.len());
         let (authority, tail) = rest.split_at(end);
         if authority.contains('@') {
             return Err(EndpointProblem::Credentials);
@@ -93,7 +98,7 @@ impl ServiceEndpoint {
         self.port
     }
 
-    /// The path, query and fragment as written (empty when none).
+    /// The path and the query as written (empty when none); a fragment is refused at parse.
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path
