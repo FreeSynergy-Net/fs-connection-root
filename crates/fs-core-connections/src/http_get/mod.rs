@@ -6,12 +6,14 @@
 
 mod buffered;
 mod ceiling;
+mod options;
 mod port;
 mod streamed;
 mod unreachable;
 
 pub use buffered::{Response, get_buffered};
 pub use ceiling::{ASSET_BODY_MAX, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX};
+pub use options::{AcceptKind, GetOptions};
 pub use port::{HttpGet, Sink, Stop};
 pub use streamed::{MOVED_STATUSES, Outcome, Streamed, check_entity_tag};
 pub use unreachable::{Unreachable, UnreachableReason};

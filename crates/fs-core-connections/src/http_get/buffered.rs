@@ -1,12 +1,13 @@
 //! A small GET held whole in memory.
 //!
-//! Pattern: Facade - [`get_buffered`] is [`HttpGet::get_into`] with the ceiling [`GET_BODY_MAX`] and a sink that collects; there is
+//! Pattern: Facade - [`get_buffered`] is [`HttpGet::get_into`] with the ceiling [`GET_BODY_MAX`], JSON and a sink that collects; there is
 //! no second port and no second bound. [`Response`] is the head plus the body; `Debug` prints the status and the length only.
 
 use std::fmt;
 
 use super::{
-    ByteCeiling, GET_BODY_MAX, HttpGet, Outcome, Streamed, Unreachable, UnreachableReason,
+    ByteCeiling, GET_BODY_MAX, GetOptions, HttpGet, Outcome, Streamed, Unreachable,
+    UnreachableReason,
 };
 
 /// Pattern: Value Object - the head and the whole body (at most [`GET_BODY_MAX`]) of one GET.
@@ -86,9 +87,8 @@ pub async fn get_buffered(
     let head = port
         .get_into(
             path,
-            ByteCeiling::buffered(),
+            GetOptions::new(ByteCeiling::buffered()),
             if_none_match,
-            None,
             &mut collect,
         )
         .await?;

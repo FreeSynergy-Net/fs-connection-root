@@ -8,7 +8,7 @@
 
 use async_trait::async_trait;
 
-use super::{ByteCeiling, Streamed, Unreachable};
+use super::{GetOptions, Streamed, Unreachable};
 
 /// The sink said stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,23 +24,22 @@ pub type Sink<'a> = dyn FnMut(&[u8]) -> Result<(), Stop> + Send + 'a;
 #[async_trait]
 pub trait HttpGet: Send + Sync {
     /// Streams the body of `path` into `sink`. `path` is the part after the host (`/repos/<owner>/<name>/actions/runs?...`),
-    /// built by the kind from checked values only; it starts with `/`. `max_bytes` is the ceiling of this call; `if_none_match`
-    /// an entity tag the kind already holds (a `304` costs no rate budget); `expected_len` the length the kind knows, when it
-    /// knows one.
+    /// built by the kind from checked values only; it starts with `/`. `options` hold the ceiling of this call, the kind of answer
+    /// asked for (a closed list the implementation maps to its exact `Accept` header) and the length the kind knows, when it knows
+    /// one; `if_none_match` is an entity tag the kind already holds (a `304` costs no rate budget).
     ///
     /// The bytes already given to the sink are NOT a result: only `Ok` says the body came whole. A caller that hashes or writes
     /// keeps the bytes aside and trusts them only after `Ok` (and its own hash check).
     ///
     /// # Errors
     /// [`Unreachable`] with a closed reason; never text of the service, an address or a credential. `too-large` (over
-    /// `max_bytes`, by the announced length before a byte is read, or at the first byte over it), `wrong-length` (shorter or
-    /// longer than `expected_len` or than the announced length), `stopped` (the sink said stop), `deadline`, `too-slow`.
+    /// the ceiling, by the expected or the announced length before a byte is read, or at the first byte over it), `wrong-length`
+    /// (shorter or longer than the expected or the announced length), `stopped` (the sink said stop), `deadline`, `too-slow`.
     async fn get_into(
         &self,
         path: &str,
-        max_bytes: ByteCeiling,
+        options: GetOptions,
         if_none_match: Option<&str>,
-        expected_len: Option<u64>,
         sink: &mut Sink<'_>,
     ) -> Result<Streamed, Unreachable>;
 }

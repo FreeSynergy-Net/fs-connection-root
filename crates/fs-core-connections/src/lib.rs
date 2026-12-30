@@ -20,9 +20,9 @@ mod status;
 pub use connection::{Ability, Answer, Capabilities, Connection, EgressDoor, MAX_BODY, Request};
 pub use endpoint::{ENDPOINT_MAX, EndpointProblem, ServiceEndpoint};
 pub use http_get::{
-    ASSET_BODY_MAX, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX, HttpGet, MOVED_STATUSES,
-    Outcome, Response, Sink, Stop, Streamed, Unreachable, UnreachableReason, check_entity_tag,
-    get_buffered,
+    ASSET_BODY_MAX, AcceptKind, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX, GetOptions, HttpGet,
+    MOVED_STATUSES, Outcome, Response, Sink, Stop, Streamed, Unreachable, UnreachableReason,
+    check_entity_tag, get_buffered,
 };
 pub use names::{AccountId, LeaseRef, NAME_MAX, NameProblem, ServiceKind, WayName};
 pub use refusal::{Refusal, RefusalCode};

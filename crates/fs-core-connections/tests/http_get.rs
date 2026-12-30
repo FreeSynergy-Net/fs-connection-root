@@ -1,11 +1,11 @@
 //! Rows of the GET port: the ceiling per call, the closed outcome (a move is an answer with its checked location), a strict entity
-//! tag, a closed reason that prints its code only, and the buffered helper over the one port.
+//! tag, a closed reason that prints its code only, the options (a closed kind of answer), and the buffered helper over the one port.
 
 use async_trait::async_trait;
 use fs_core_connections::{
-    ASSET_BODY_MAX, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX, HttpGet, Outcome, Response,
-    ServiceEndpoint, Sink, Stop, Streamed, Unreachable, UnreachableReason, check_entity_tag,
-    get_buffered,
+    ASSET_BODY_MAX, AcceptKind, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX, GetOptions, HttpGet,
+    Outcome, Response, ServiceEndpoint, Sink, Stop, Streamed, Unreachable, UnreachableReason,
+    check_entity_tag, get_buffered,
 };
 
 #[test]
@@ -21,6 +21,24 @@ fn a_ceiling_is_one_byte_to_sixty_four_mebibytes() {
         ASSET_BODY_MAX
     );
     assert_eq!(ByteCeiling::buffered().bytes(), GET_BODY_MAX);
+}
+
+#[test]
+fn the_options_ask_for_json_by_default_and_the_accept_kind_is_closed() {
+    let ceiling = ByteCeiling::new(4096).unwrap();
+    let plain = GetOptions::new(ceiling);
+    assert_eq!(
+        (plain.ceiling(), plain.accept(), plain.expected_len()),
+        (ceiling, AcceptKind::Json, None)
+    );
+    assert_eq!(AcceptKind::default(), AcceptKind::Json);
+    let asset = plain
+        .with_accept(AcceptKind::OctetStream)
+        .with_expected_len(100);
+    assert_eq!(
+        (asset.accept(), asset.expected_len()),
+        (AcceptKind::OctetStream, Some(100))
+    );
 }
 
 #[test]
@@ -125,9 +143,8 @@ impl HttpGet for Fake {
     async fn get_into(
         &self,
         path: &str,
-        max_bytes: ByteCeiling,
+        options: GetOptions,
         if_none_match: Option<&str>,
-        _expected_len: Option<u64>,
         sink: &mut Sink<'_>,
     ) -> Result<Streamed, Unreachable> {
         if path != "/ok" {
@@ -136,7 +153,8 @@ impl HttpGet for Fake {
         if if_none_match.is_some() {
             return Ok(Streamed::not_modified());
         }
-        assert_eq!(max_bytes, ByteCeiling::buffered());
+        // the buffered helper asks for JSON with the 1 MiB ceiling and no expected length
+        assert_eq!(options, GetOptions::new(ByteCeiling::buffered()));
         for chunk in [&b"{"[..], &b"}"[..]] {
             sink(chunk).map_err(|Stop::Refused| Unreachable::new(UnreachableReason::Stopped))?;
         }
@@ -160,8 +178,7 @@ fn the_buffered_helper_is_the_one_port_with_a_collecting_sink() {
     let mut stopping = |_: &[u8]| Err(Stop::Refused);
     let stopped = futures::executor::block_on(port.get_into(
         "/ok",
-        ByteCeiling::buffered(),
-        None,
+        GetOptions::new(ByteCeiling::buffered()),
         None,
         &mut stopping,
     ))
