@@ -185,3 +185,33 @@ fn the_buffered_helper_is_the_one_port_with_a_collecting_sink() {
     .unwrap_err();
     assert_eq!(stopped.reason(), UnreachableReason::Stopped);
 }
+
+/// A port that ignores the ceiling and pushes a body one byte over it, in the chunks it likes.
+struct Greedy;
+
+#[async_trait]
+impl HttpGet for Greedy {
+    async fn get_into(
+        &self,
+        _path: &str,
+        _options: GetOptions,
+        _if_none_match: Option<&str>,
+        sink: &mut Sink<'_>,
+    ) -> Result<Streamed, Unreachable> {
+        let half = usize::try_from(GET_BODY_MAX).unwrap() / 2;
+        let chunk = vec![0_u8; half];
+        sink(&chunk).map_err(|Stop::Refused| Unreachable::new(UnreachableReason::Stopped))?;
+        sink(&chunk).map_err(|Stop::Refused| Unreachable::new(UnreachableReason::Stopped))?;
+        // exactly the ceiling is held; one more byte is refused by the sink of the helper itself
+        sink(&[0]).map_err(|Stop::Refused| Unreachable::new(UnreachableReason::Stopped))?;
+        Streamed::body(200, GET_BODY_MAX + 1)
+    }
+}
+
+#[test]
+fn the_collecting_sink_has_its_own_bound() {
+    let port: Box<dyn HttpGet> = Box::new(Greedy);
+    let refused =
+        futures::executor::block_on(get_buffered(port.as_ref(), "/big", None)).unwrap_err();
+    assert_eq!(refused.reason(), UnreachableReason::Stopped);
+}

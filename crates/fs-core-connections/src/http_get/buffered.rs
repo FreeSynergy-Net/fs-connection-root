@@ -6,7 +6,7 @@
 use std::fmt;
 
 use super::{
-    ByteCeiling, GET_BODY_MAX, GetOptions, HttpGet, Outcome, Streamed, Unreachable,
+    ByteCeiling, GET_BODY_MAX, GetOptions, HttpGet, Outcome, Stop, Streamed, Unreachable,
     UnreachableReason,
 };
 
@@ -80,7 +80,13 @@ pub async fn get_buffered(
     if_none_match: Option<&str>,
 ) -> Result<Response, Unreachable> {
     let mut body = Vec::new();
+    // the sink has its own bound: a body that would pass the ceiling is never held, whatever the port does
     let mut collect = |chunk: &[u8]| {
+        let held = u64::try_from(body.len()).unwrap_or(u64::MAX);
+        let more = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+        if held.saturating_add(more) > GET_BODY_MAX {
+            return Err(Stop::Refused);
+        }
         body.extend_from_slice(chunk);
         Ok(())
     };
