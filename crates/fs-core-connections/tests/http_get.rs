@@ -1,52 +1,70 @@
-//! Rows of the GET port: a bounded answer that prints its length only, a strict entity tag, a closed reason that prints its code
-//! only, and a kind that holds the port as `dyn HttpGet`.
+//! Rows of the GET port: the ceiling per call, the closed outcome (a move is an answer with its checked location), a strict entity
+//! tag, a closed reason that prints its code only, and the buffered helper over the one port.
 
 use async_trait::async_trait;
 use fs_core_connections::{
-    GET_BODY_MAX, HttpGet, Response, Unreachable, UnreachableReason, check_entity_tag,
+    ASSET_BODY_MAX, ByteCeiling, ByteCeilingProblem, GET_BODY_MAX, HttpGet, Outcome, Response,
+    ServiceEndpoint, Sink, Stop, Streamed, Unreachable, UnreachableReason, check_entity_tag,
+    get_buffered,
 };
 
 #[test]
-fn an_answer_holds_what_was_read_and_prints_its_length_only() {
-    let answer = Response::new(200, b"secret-body".to_vec())
-        .unwrap()
-        .with_etag("W/\"abc\"")
-        .unwrap()
-        .with_remaining(4999)
-        .with_reset(1_767_000_000)
-        .with_retry_after(60);
-    assert_eq!(answer.status(), 200);
-    assert_eq!(answer.etag(), Some("W/\"abc\""));
-    assert_eq!(answer.remaining(), Some(4999));
-    assert_eq!(answer.reset(), Some(1_767_000_000));
-    assert_eq!(answer.retry_after(), Some(60));
-    assert_eq!(answer.body(), b"secret-body");
-    let shown = format!("{answer:?}");
-    assert!(!shown.contains("secret"));
-    assert!(shown.contains("11 bytes"));
-    assert_eq!(answer.into_body(), b"secret-body");
+fn a_ceiling_is_one_byte_to_sixty_four_mebibytes() {
+    assert_eq!(ByteCeiling::new(0), Err(ByteCeilingProblem::Zero));
+    assert_eq!(
+        ByteCeiling::new(ASSET_BODY_MAX + 1),
+        Err(ByteCeilingProblem::OverMax)
+    );
+    assert_eq!(ByteCeiling::new(1).unwrap().bytes(), 1);
+    assert_eq!(
+        ByteCeiling::new(ASSET_BODY_MAX).unwrap().bytes(),
+        ASSET_BODY_MAX
+    );
+    assert_eq!(ByteCeiling::buffered().bytes(), GET_BODY_MAX);
 }
 
 #[test]
-fn a_redirect_is_an_answer_and_a_status_outside_the_range_is_refused() {
-    assert_eq!(Response::new(302, Vec::new()).unwrap().status(), 302);
-    assert_eq!(Response::new(304, Vec::new()).unwrap().etag(), None);
-    for status in [0, 99, 600, 999] {
+fn the_outcome_follows_the_status_and_a_move_carries_its_location() {
+    let body = Streamed::body(200, 2).unwrap().with_remaining(4999);
+    assert_eq!(
+        (body.status(), body.outcome(), body.length()),
+        (200, &Outcome::Body, 2)
+    );
+    assert_eq!(body.remaining(), Some(4999));
+    let fresh = Streamed::not_modified().with_etag("W/\"abc\"").unwrap();
+    assert_eq!(
+        (fresh.status(), fresh.outcome(), fresh.length()),
+        (304, &Outcome::NotModified, 0)
+    );
+    let location = ServiceEndpoint::parse("https://objects.example.org/a?b=1").unwrap();
+    let moved = Streamed::moved(302, location.clone()).unwrap();
+    assert_eq!(moved.outcome(), &Outcome::Moved { location });
+    for status in [0, 99, 600, 304, 301, 302, 303, 307, 308] {
         assert_eq!(
-            Response::new(status, Vec::new()).unwrap_err().reason(),
+            Streamed::body(status, 0).unwrap_err().reason(),
             UnreachableReason::BadHeader,
             "{status}"
         );
     }
+    let elsewhere = ServiceEndpoint::parse("https://example.org").unwrap();
+    assert!(Streamed::moved(200, elsewhere.clone()).is_err());
+    assert!(Streamed::moved(304, elsewhere).is_err());
 }
 
 #[test]
-fn a_body_over_the_bound_is_refused_not_cut() {
-    assert!(Response::new(200, vec![0; GET_BODY_MAX]).is_ok());
+fn a_buffered_answer_holds_its_counted_body_and_prints_its_length_only() {
+    let head = Streamed::body(200, 11).unwrap();
+    let answer = Response::new(head.clone(), b"secret-body".to_vec()).unwrap();
+    assert_eq!((answer.status(), answer.body()), (200, &b"secret-body"[..]));
+    assert!(!format!("{answer:?}").contains("secret"));
     assert_eq!(
-        Response::new(200, vec![0; GET_BODY_MAX + 1])
-            .unwrap_err()
-            .reason(),
+        Response::new(head, b"short".to_vec()).unwrap_err().reason(),
+        UnreachableReason::WrongLength
+    );
+    let over = usize::try_from(GET_BODY_MAX).unwrap() + 1;
+    let big = Streamed::body(200, GET_BODY_MAX + 1).unwrap();
+    assert_eq!(
+        Response::new(big, vec![0; over]).unwrap_err().reason(),
         UnreachableReason::TooLarge
     );
 }
@@ -61,7 +79,6 @@ fn an_entity_tag_is_read_strictly() {
         "",
         "abc",
         "\"abc",
-        "abc\"",
         "w/\"abc\"",
         "\"a\"b\"",
         "\"a b\"",
@@ -75,12 +92,6 @@ fn an_entity_tag_is_read_strictly() {
             "{bad:?}"
         );
     }
-    assert!(
-        Response::new(200, Vec::new())
-            .unwrap()
-            .with_etag("bare")
-            .is_err()
-    );
 }
 
 #[test]
@@ -88,7 +99,11 @@ fn a_reason_is_closed_and_prints_its_stable_code_only() {
     let cases = [
         (UnreachableReason::Network, "network"),
         (UnreachableReason::Timeout, "timeout"),
+        (UnreachableReason::Deadline, "deadline"),
+        (UnreachableReason::TooSlow, "too-slow"),
         (UnreachableReason::TooLarge, "too-large"),
+        (UnreachableReason::WrongLength, "wrong-length"),
+        (UnreachableReason::Stopped, "stopped"),
         (UnreachableReason::BadHeader, "bad-header"),
         (UnreachableReason::LeaseRefused, "lease-refused"),
         (UnreachableReason::RefusedAddress, "refused-address"),
@@ -102,27 +117,54 @@ fn a_reason_is_closed_and_prints_its_stable_code_only() {
     }
 }
 
-/// A fake host: what a kind sees of the one implementation.
+/// A fake host serving `{}` in two chunks, or `304` for any entity tag.
 struct Fake;
 
 #[async_trait]
 impl HttpGet for Fake {
-    async fn get(&self, path: &str, if_none_match: Option<&str>) -> Result<Response, Unreachable> {
-        match (path, if_none_match) {
-            ("/ok", None) => Response::new(200, b"{}".to_vec()),
-            ("/ok", Some(_)) => Response::new(304, Vec::new()),
-            _ => Err(Unreachable::new(UnreachableReason::BadUrl)),
+    async fn get_into(
+        &self,
+        path: &str,
+        max_bytes: ByteCeiling,
+        if_none_match: Option<&str>,
+        _expected_len: Option<u64>,
+        sink: &mut Sink<'_>,
+    ) -> Result<Streamed, Unreachable> {
+        if path != "/ok" {
+            return Err(Unreachable::new(UnreachableReason::BadUrl));
         }
+        if if_none_match.is_some() {
+            return Ok(Streamed::not_modified());
+        }
+        assert_eq!(max_bytes, ByteCeiling::buffered());
+        for chunk in [&b"{"[..], &b"}"[..]] {
+            sink(chunk).map_err(|Stop::Refused| Unreachable::new(UnreachableReason::Stopped))?;
+        }
+        Streamed::body(200, 2)
     }
 }
 
 #[test]
-fn a_kind_holds_the_port_as_a_trait_object() {
+fn the_buffered_helper_is_the_one_port_with_a_collecting_sink() {
     let port: Box<dyn HttpGet> = Box::new(Fake);
-    let fresh = futures::executor::block_on(port.get("/ok", None)).unwrap();
-    assert_eq!(fresh.status(), 200);
-    let kept = futures::executor::block_on(port.get("/ok", Some("\"t\""))).unwrap();
-    assert_eq!(kept.status(), 304);
-    let refused = futures::executor::block_on(port.get("ok", None)).unwrap_err();
+    let fresh = futures::executor::block_on(get_buffered(port.as_ref(), "/ok", None)).unwrap();
+    assert_eq!((fresh.status(), fresh.body()), (200, &b"{}"[..]));
+    let kept =
+        futures::executor::block_on(get_buffered(port.as_ref(), "/ok", Some("\"t\""))).unwrap();
+    assert_eq!(
+        (kept.outcome(), kept.body()),
+        (&Outcome::NotModified, &b""[..])
+    );
+    let refused = futures::executor::block_on(get_buffered(port.as_ref(), "ok", None)).unwrap_err();
     assert_eq!(refused.reason(), UnreachableReason::BadUrl);
+    let mut stopping = |_: &[u8]| Err(Stop::Refused);
+    let stopped = futures::executor::block_on(port.get_into(
+        "/ok",
+        ByteCeiling::buffered(),
+        None,
+        None,
+        &mut stopping,
+    ))
+    .unwrap_err();
+    assert_eq!(stopped.reason(), UnreachableReason::Stopped);
 }

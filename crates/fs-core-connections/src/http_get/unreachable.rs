@@ -11,10 +11,19 @@ use std::fmt;
 pub enum UnreachableReason {
     /// The name did not resolve, the connection or the TLS handshake failed, or the stream broke.
     Network,
-    /// The time ceiling (to connect, or for the whole exchange) passed.
+    /// The ceiling to connect (lookup, TCP, TLS) passed.
     Timeout,
-    /// The body is over the bound (by its announced length or by what came): refused, never cut.
+    /// The deadline of the whole call passed.
+    Deadline,
+    /// The host sent fewer bytes than the minimum speed asks within one window.
+    TooSlow,
+    /// The body is over the ceiling (by its announced length or by what came): refused, never cut.
     TooLarge,
+    /// The body is shorter or longer than the expected length, or than its own announced length: the whole call fails, never a
+    /// short success.
+    WrongLength,
+    /// The sink said stop.
+    Stopped,
     /// A status or a header of the answer (or the entity tag to send) breaks its rule: refused, never guessed.
     BadHeader,
     /// The credential could not be leased for this call; no anonymous call is made instead.
@@ -32,7 +41,11 @@ impl UnreachableReason {
         match self {
             Self::Network => "network",
             Self::Timeout => "timeout",
+            Self::Deadline => "deadline",
+            Self::TooSlow => "too-slow",
             Self::TooLarge => "too-large",
+            Self::WrongLength => "wrong-length",
+            Self::Stopped => "stopped",
             Self::BadHeader => "bad-header",
             Self::LeaseRefused => "lease-refused",
             Self::RefusedAddress => "refused-address",
