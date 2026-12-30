@@ -10,3 +10,9 @@ publish.workspace = true
 readme = "README.md"
 
 [dependencies]
+# The async port `HttpGet` (a boxed, `Send` future, so a kind can hold it as `dyn HttpGet`).
+async-trait = "0.1"
+
+[dev-dependencies]
+# The rows drive the port of a fake once.
+futures = { version = "0.3", default-features = false, features = ["executor"] }

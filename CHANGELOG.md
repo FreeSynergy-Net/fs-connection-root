@@ -5,6 +5,7 @@
 Working version, only lightly tested, may change.
 
 - Changed (breaking, names only; AI-written, Claude Sonnet 5.5): the crate `fs-connection-contract` 0.1.0 is now `fs-core-connections`, the family root of the connections in the trunk `fs-core-*` (repo `fs-connection-root` is renamed to `fs-core-connections`). The old name stays in the registry as released, with no re-export and no successor line; the tag `v0.1.0` of the old crate stays, which is why this is 0.2.0.
+- Added (additive, a new module; written with AI help, Claude Opus 5.5): the port of one bounded HTTPS GET for a kind that only reads one allow-listed host, moved here from the GitHub kind so the kind and the one HTTP implementation (`fs-connection-http`) share it. `HttpGet` (async, `Send + Sync`: `get(path, if_none_match)`), `Response` (status `100..=599`, the entity tag, `x-ratelimit-remaining`, `x-ratelimit-reset`, `retry-after`, a body bounded by `GET_BODY_MAX` = 1 MiB, refused and never cut; private fields, built by `new` and `with_*`; its `Debug` prints the status and the length only), `Unreachable` with the closed `UnreachableReason` (`network`, `timeout`, `too-large`, `bad-header`, `lease-refused`, `refused-address`, `bad-url`) and `check_entity_tag`, the one rule of an entity tag for an `ETag` that came and an `If-None-Match` that goes. New dependency: `async-trait`.
 
 ## 0.1.0
 
